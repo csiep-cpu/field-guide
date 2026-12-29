@@ -720,9 +720,32 @@ async function importGoogleItems(items, city, center) {
   let next = 0;
   await Promise.all([0, 1, 2].map(async () => { while (next < items.length) { const it = items[next++]; await one(it); if (!it.pt) await sleep(100); } }));
   save(); render(); fitAll();
+  const fresh = db.places.slice(-added);
+  if (fresh.length) fillFromCoords(fresh); // fix city + neighbourhood from the exact point, in the background
   $("takeoutMsg").textContent = `done: ${added} added, ${merged} already saved or in two lists, ${missing.length} not found`;
   $("takeoutLog").innerHTML = missing.length ? `<b>Not found</b> (add these by hand with + add): ${missing.map(esc).join(", ")}` : "";
   return { added, merged, missing };
+}
+
+/** City + neighbourhood from coordinates (OpenStreetMap reverse lookup, ~1 km cells, 1 request/second). */
+async function fillFromCoords(places) {
+  const cells = {};
+  places.forEach(p => { const k = p.lat.toFixed(2) + "," + p.lng.toFixed(2); (cells[k] = cells[k] || []).push(p); });
+  const keys = Object.keys(cells);
+  let i = 0;
+  for (const k of keys) {
+    const [lat, lng] = k.split(",");
+    try {
+      const r = await timed(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=jsonv2&zoom=16&accept-language=en`, 9000);
+      const a = (await r.json()).address || {};
+      const city = a.city || a.town || a.village || a.municipality || a.hamlet || a.county || "";
+      const hood = a.neighbourhood || a.suburb || a.quarter || a.city_district || "";
+      cells[k].forEach(p => { if (city) p.city = city; if (!p.hood && hood && hood !== city) p.hood = hood; });
+    } catch (e) {}
+    if (++i % 25 === 0) { save(); toast(`tidying up cities & neighbourhoods… ${i} / ${keys.length}`); }
+    await sleep(1100);
+  }
+  save(); render();
 }
 
 /* ───────────────────────── straight from Google Maps (handed over by an open Google Maps tab) ─────────────────────────

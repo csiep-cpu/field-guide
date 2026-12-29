@@ -1,7 +1,7 @@
 // Makes field guide installable and usable with a weak signal.
 // App files: network-first (updates show up). Map tiles & fonts: cache-first.
 // Never caches calls to Claude or the place-search service.
-const VERSION = "fg-v4";
+const VERSION = "fg-v5";
 const SHELL = ["./", "index.html", "app.js", "manifest.webmanifest", "icons/logo.png", "icons/icon-192.png", "icons/icon-512.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys()
