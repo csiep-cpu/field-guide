@@ -388,6 +388,7 @@ function renderDetail() {
       <div class="tags" id="dTags">${TAGS.map(t => `<span class="tg ${p.tags.includes(t) ? "on" : ""}" data-tag="${esc(t)}">${esc(t)}</span>`).join("")}</div>
       <button class="linkish" id="editTags">edit tags</button>
       <textarea class="note" id="dNote" placeholder="your note — what to order, when to go…">${esc(p.note || "")}</textarea>
+      <div id="gReviews"></div>
       <div class="h">why it's on the list</div>
       ${p.sources.map(s => `<div class="srcrow"><span class="src s-${s.type}">${esc(SOURCES[s.type] || s.type)}</span>
         <span class="who">${esc([s.who, s.label].filter(Boolean).join(" · "))}</span>
@@ -454,7 +455,7 @@ async function googleDetails(p) {
     p.gid = d.places[0].id; save();
   }
   const d = await gFetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(p.gid)}?languageCode=en`, {},
-    "photos,rating,userRatingCount,currentOpeningHours.openNow,regularOpeningHours.weekdayDescriptions,websiteUri,googleMapsUri");
+    "photos,reviews,rating,userRatingCount,currentOpeningHours.openNow,regularOpeningHours.weekdayDescriptions,websiteUri,googleMapsUri");
   return (gCache[p.id] = d);
 }
 async function loadGoogle(p) {
@@ -476,14 +477,33 @@ async function loadGoogle(p) {
   ].filter(Boolean).join(" · ") + (hours.length ? `<div class="hours" id="gHoursList" hidden>${hours.map(esc).join("<br>")}</div>` : "");
   if ($("gHours")) $("gHours").onclick = () => $("gHoursList").hidden = !$("gHoursList").hidden;
   if (d.googleMapsUri && !p.gmaps) { p.gmaps = d.googleMapsUri; save(); }
-  const ph = (d.photos || []).slice(0, 8);
-  if (ph.length) {
-    $("dHero").classList.add("has-photos");
-    $("gPhotos").innerHTML = ph.map(x => {
-      const a = (x.authorAttributions || [])[0] || {};
-      return `<figure><img loading="lazy" alt="" src="https://places.googleapis.com/v1/${esc(x.name)}/media?maxHeightPx=420&maxWidthPx=640&key=${encodeURIComponent(gKey())}">
-        <figcaption>${a.uri ? `<a href="${esc(a.uri)}" target="_blank" rel="noopener">${esc(a.displayName || "")}</a>` : esc(a.displayName || "")} · Google Maps</figcaption></figure>`;
-    }).join("");
+  // photos: 3 at first (each one shown is billed), 3 more per tap, up to 9
+  const all = d.photos || [];
+  let shown = 0;
+  const fig = x => {
+    const a = (x.authorAttributions || [])[0] || {};
+    return `<figure><img alt="" src="https://places.googleapis.com/v1/${esc(x.name)}/media?maxHeightPx=420&maxWidthPx=640&key=${encodeURIComponent(gKey())}">
+      <figcaption>${a.uri ? `<a href="${esc(a.uri)}" target="_blank" rel="noopener">${esc(a.displayName || "")}</a>` : esc(a.displayName || "")} · Google Maps</figcaption></figure>`;
+  };
+  const more = () => {
+    const next = all.slice(shown, Math.min(shown + 3, 9)); shown += next.length;
+    $("gPhotos").querySelector(".morephotos")?.remove();
+    $("gPhotos").insertAdjacentHTML("beforeend", next.map(fig).join("") +
+      (shown < Math.min(all.length, 9) ? `<button class="morephotos">more<br>photos →</button>` : ""));
+    const b = $("gPhotos").querySelector(".morephotos"); if (b) b.onclick = more;
+  };
+  if (all.length) { $("dHero").classList.add("has-photos"); more(); }
+  // reviews (Google returns up to 5)
+  const rv = (d.reviews || []).filter(r => r.text?.text || r.originalText?.text);
+  if (rv.length && $("gReviews")) {
+    $("gReviews").innerHTML = `<div class="h">google reviews</div>` + rv.map((r, i) => {
+      const a = r.authorAttribution || {}, t = (r.text || r.originalText).text;
+      return `<div class="review"><div class="rh"><span class="star">${"★".repeat(Math.round(r.rating || 0))}<span class="dim">${"★".repeat(5 - Math.round(r.rating || 0))}</span></span>
+        ${a.uri ? `<a href="${esc(a.uri)}" target="_blank" rel="noopener">${esc(a.displayName || "")}</a>` : esc(a.displayName || "")}
+        <span class="lab">${esc(r.relativePublishTimeDescription || "")}</span></div>
+        <div class="rt ${t.length > 260 ? "clip" : ""}" data-i="${i}">${esc(t)}</div></div>`;
+    }).join("") + `<a class="linkish" href="${esc(d.googleMapsUri || gmapsUrl(p))}" target="_blank" rel="noopener">all reviews on Google Maps ↗</a>`;
+    $("gReviews").querySelectorAll(".rt.clip").forEach(el => el.onclick = () => el.classList.remove("clip"));
   }
 }
 

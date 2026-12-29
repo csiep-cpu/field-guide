@@ -138,6 +138,15 @@
   .ginfo { font-size: 12.5px; margin: -6px 0 12px; color: var(--parch); display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
   .ginfo .star { color: var(--amber); font-weight: 700; }
   .ginfo .hours { flex-basis: 100%; font-size: 12px; color: var(--parch-d); line-height: 1.6; margin-top: 4px; }
+  .morephotos { flex: none; width: 90px; height: 100%; background: #000c; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  .review { padding: 10px 0; border-top: 1px solid var(--parch-f); }
+  .review .rh { font-size: 12px; color: var(--parch-d); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .review .rh a { color: var(--parch); text-decoration: none; }
+  .review .star { color: var(--amber); letter-spacing: 1px; } .review .star .dim { color: var(--parch-f); }
+  .review .rt { font-size: 13px; line-height: 1.55; color: var(--parch); margin-top: 4px; white-space: pre-line; }
+  .review .rt.clip { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+  .review .rt.clip::after { content: ""; }
+  #gReviews > .linkish { display: inline-block; margin-top: 6px; }
   .btn.beli { text-align: center; text-decoration: none; border-color: #24435e; color: #7fb4e0; }
   .x { position: absolute; right: 10px; top: 8px; font-size: 20px; color: var(--parch-d); padding: 4px 8px; z-index: 2; }
   .d-body { padding: 16px 20px; overflow-y: auto; flex: 1; }
@@ -333,6 +342,6 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
