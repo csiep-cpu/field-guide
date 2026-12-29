@@ -639,33 +639,86 @@ async function runTakeout() {
   }
   if (!items.length) { $("takeoutMsg").textContent = "no places found in those files"; return; }
   $("takeoutGo").disabled = true;
-  let added = 0, merged = 0, missing = [];
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    $("takeoutMsg").innerHTML = `<span class="spin"></span>${i + 1} / ${items.length}: ${esc(it.name)}`;
+  await importGoogleItems(items, city, center);
+  $("takeoutGo").disabled = false;
+}
+// a best guess from the name, for when the map data doesn't say what kind of place it is
+function catFromName(name, list) {
+  const n = norm(name);
+  if (/\b(coffee|cafe|caffe|espresso|roaster|roasters|roastery|kissa|tea)\b/.test(n)) return "coffee";
+  if (/\b(bar|brewery|brewing|tavern|pub|taproom|wine|cocktail|cocktails|lounge|saloon|distillery|cantina|izakaya bar|speakeasy)\b/.test(n)) return "drinks";
+  if (/\b(park|trail|preserve|forest|beach|lake|falls|state park|national park|garden|gardens)\b/.test(n)) return "outdoors";
+  if (/\b(museum|gallery|theater|theatre|cathedral|church|temple|shrine|castle|tower)\b/.test(n)) return "sights";
+  if (/\b(records|books|bookstore|shop|store|market|supply|vintage|boutique|goods)\b/.test(n)) return "shop";
+  return /food|eat|restaurant/i.test(list || "") ? "food" : "";
+}
+function cityFromAddress(a) {
+  const parts = String(a || "").split(",").map(s => s.trim()).filter(Boolean);
+  if (parts.length < 3) return "";
+  return parts[parts.length - 2].replace(/\b[A-Z]{2}\b\s*\d{0,5}(-\d{4})?$/, "").replace(/^\d{4,6}\s+/, "").replace(/\s+\d{4,6}$/, "").trim();
+}
+/** items: [{name, address, note, url, pt:{lat,lng}|null, list, saved}] — from Takeout or straight from Google Maps */
+async function importGoogleItems(items, city, center) {
+  let added = 0, merged = 0, done = 0; const missing = [];
+  const one = async it => {
     let hit = null;
-    if (it.pt) {
+    if (it.pt) { // Google already gave the exact point; look it up only to learn what kind of place it is
       const near = await photon(it.name, it.pt, 3).catch(() => []);
-      hit = near.find(r => nameMatch(it.name, r.name) && miles(r, it.pt) < 0.3) || { ...it.pt, name: it.name, address: it.address || "", hood: "", city: "", kind: "", key: "" };
-      if (!hit.city) { const rv = near[0]; if (rv && miles(rv, it.pt) < 5) Object.assign(hit, { city: rv.city, hood: rv.hood }); }
+      const m = near.find(r => nameMatch(it.name, r.name) && miles(r, it.pt) < 0.3);
+      hit = { ...(m || {}), lat: it.pt.lat, lng: it.pt.lng, name: it.name, address: it.address || m?.address || "", kind: m?.kind || "", key: m?.key || "" };
+      const rv = m || near.find(r => miles(r, it.pt) < 5);
+      hit.city = cityFromAddress(it.address) || rv?.city || ""; hit.hood = m?.hood || rv?.hood || "";
     } else {
       hit = await locate({ name: it.name, address: it.address, city }, center);
     }
-    await sleep(200);
-    if (!hit) { missing.push(it.name); continue; }
-    const src = { type: "google", label: "google maps list: " + it.list, url: it.url, added: new Date().toISOString() };
+    done++;
+    $("takeoutMsg").innerHTML = `<span class="spin"></span>${done} / ${items.length}: ${esc(it.name)}`;
+    if (!hit) { missing.push(it.name); return; }
+    const src = { type: "google", label: "google maps list: " + it.list, url: it.url, added: it.saved || new Date().toISOString() };
     const dupe = findDupe(it.name, hit);
-    if (dupe) { if (!dupe.sources.some(s => s.label === src.label)) dupe.sources.push(src); merged++; continue; }
-    db.places.push({ id: uid(), name: it.name, cat: catFromOsm(hit.kind, hit.key) || "food", sub: hit.kind && hit.kind !== "yes" ? hit.kind.replace(/_/g, " ") : "",
+    if (dupe) {
+      if (!dupe.sources.some(s => s.label === src.label)) dupe.sources.push(src);
+      if (it.note && !(dupe.note || "").includes(it.note)) dupe.note = [dupe.note, it.note].filter(Boolean).join(" — ");
+      merged++; return;
+    }
+    db.places.push({ id: uid(), name: it.name, cat: catFromOsm(hit.kind, hit.key) || catFromName(it.name, it.list) || "food",
+      sub: hit.kind && hit.kind !== "yes" ? hit.kind.replace(/_/g, " ") : "",
       lat: hit.lat, lng: hit.lng, approx: !!hit.approx, address: hit.address || it.address || "", hood: hit.hood || "", city: hit.city || city, price: "",
-      tags: [], note: it.note || "", sources: [src], visited: null, created: new Date().toISOString(), gmaps: it.url || "" });
+      tags: [], note: it.note || "", sources: [src], visited: null, created: it.saved || new Date().toISOString(), gmaps: it.url || "" });
     added++;
-    if (added % 10 === 0) save();
-  }
+    if (added % 25 === 0) save();
+  };
+  // three lookups at a time keeps it quick without hammering the free lookup service
+  let next = 0;
+  await Promise.all([0, 1, 2].map(async () => { while (next < items.length) { const it = items[next++]; await one(it); await sleep(100); } }));
   save(); render(); fitAll();
-  $("takeoutGo").disabled = false;
-  $("takeoutMsg").textContent = `done: ${added} added, ${merged} already saved, ${missing.length} not found`;
+  $("takeoutMsg").textContent = `done: ${added} added, ${merged} already saved or in two lists, ${missing.length} not found`;
   $("takeoutLog").innerHTML = missing.length ? `<b>Not found</b> (add these by hand with + add): ${missing.map(esc).join(", ")}` : "";
+  return { added, merged, missing };
+}
+
+/* ───────────────────────── straight from Google Maps (handed over by an open Google Maps tab) ─────────────────────────
+   Opened as …/field-guide/#from-google by a Google Maps page, which then postMessages the user's own saved lists.
+   Only accepts data from https://www.google.com, and nothing is imported until the user presses "import". */
+if (location.hash === "#from-google") {
+  let got = null;
+  addEventListener("message", e => {
+    if (e.origin !== "https://www.google.com" || !e.data || e.data.type !== "fg-google-lists" || !Array.isArray(e.data.items)) return;
+    try { e.source.postMessage({ type: "fg-ack" }, e.origin); } catch (err) {}
+    if (got) return;
+    got = e.data.items.filter(it => it && typeof it.name === "string" && it.name.trim()).map(it => ({
+      name: String(it.name).slice(0, 200), address: String(it.address || "").slice(0, 300), note: String(it.note || "").slice(0, 2000),
+      url: /^https:\/\/(www\.|maps\.)?google\.com\//.test(it.url || "") ? it.url : "", list: String(it.list || "google maps").slice(0, 80),
+      pt: it.pt && isFinite(it.pt.lat) && isFinite(it.pt.lng) ? { lat: +it.pt.lat, lng: +it.pt.lng } : null,
+      saved: it.saved && !isNaN(Date.parse(it.saved)) ? it.saved : null,
+    }));
+    const lists = {}; got.forEach(it => lists[it.list] = (lists[it.list] || 0) + 1);
+    $("takeoutLog").innerHTML = `<b>${got.length} places</b> received from your Google Maps lists: ${Object.entries(lists).map(([l, n]) => `${esc(l)} (${n})`).join(", ")}.<br>Places in more than one list are merged.`;
+    $("takeoutMsg").textContent = "ready";
+    $("takeoutGo").onclick = async () => { $("takeoutGo").disabled = true; await importGoogleItems(got, "", null); history.replaceState(null, "", location.pathname); };
+    if (!$("takeoutDlg").open) $("takeoutDlg").showModal();
+  });
+  setTimeout(() => { if (!got) { $("takeoutMsg").textContent = "waiting for Google Maps…"; $("takeoutDlg").showModal(); } }, 300);
 }
 
 /* ───────────────────────── backup / export ───────────────────────── */
