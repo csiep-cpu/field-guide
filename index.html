@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>field guide</title>
+<meta name="theme-color" content="#0a0806">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="field guide">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Libre+Franklin:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css" rel="stylesheet">
+<script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+<style>
+  :root {
+    --void: #0a0806; --void2: #120e0a; --void3: #1a1410; --void4: #241c14;
+    --maroon: #7d1a1a; --maroon-l: #a02222; --maroon-d: #4a0f0f;
+    --parch: #c8a882; --parch-d: #8a7255; --parch-f: #3a2e20;
+    --amber: #c8a036; --moss: #2a6e5a; --dusk: #6a58b8; --cream: #f0e8d8;
+    --serif: "Playfair Display", Georgia, serif;
+    --sans: "Libre Franklin", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: var(--void); color: var(--parch); font: 13px/1.45 var(--sans); overflow: hidden; -webkit-font-smoothing: antialiased; }
+  body::after { /* paper grain */
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 900; opacity: .5;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.05'/%3E%3C/svg%3E");
+  }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; background: none; border: 0; }
+  a { color: inherit; }
+  .lab { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--parch-d); }
+
+  /* ── top bar ── */
+  header { height: calc(58px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 18px 0; display: flex; align-items: center; gap: 12px;
+    border-bottom: 1px solid var(--parch-f); background: var(--void); position: relative; z-index: 20; }
+  .logo { width: 38px; height: 32px; flex: none; background: var(--maroon-l);
+    -webkit-mask: url(icons/logo.png) center / contain no-repeat; mask: url(icons/logo.png) center / contain no-repeat; transition: transform .6s; }
+  .brand:hover .logo { transform: rotate(-25deg); }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .word { font-family: var(--serif); font-size: 19px; color: var(--cream); line-height: 1; }
+  .word small { display: block; font: 700 9px var(--sans); letter-spacing: .16em; color: var(--parch-d); margin-top: 4px; text-transform: lowercase; }
+  header .sp { flex: 1; }
+  .btn { padding: 8px 14px; border: 1px solid var(--parch-f); border-radius: 2px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--parch); background: var(--void2); }
+  .btn:hover { border-color: var(--parch-d); color: var(--cream); }
+  .btn.red { background: var(--maroon); border-color: var(--maroon); color: var(--cream); }
+  .btn.red:hover { background: var(--maroon-l); }
+  .btn.green { border-color: var(--moss); color: #6cc08a; background: transparent; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .menu { position: relative; }
+  .menu-list { position: absolute; right: 0; top: calc(100% + 6px); background: var(--void2); border: 1px solid var(--parch-f); min-width: 230px; display: none; z-index: 50; box-shadow: 0 12px 30px #000a; }
+  .menu.open .menu-list { display: block; }
+  .menu-list button, .menu-list label { display: block; width: 100%; text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--parch-f); cursor: pointer; }
+  .menu-list button:hover, .menu-list label:hover { background: var(--void3); color: var(--cream); }
+  .menu-list small { display: block; color: var(--parch-d); font-size: 11px; }
+
+  /* ── layout ── */
+  .shell { display: grid; grid-template-columns: 300px 1fr 340px; height: calc(100% - 58px - env(safe-area-inset-top)); }
+  .shell.nodetail { grid-template-columns: 300px 1fr 0; }
+  .side { background: var(--void2); border-right: 1px solid var(--parch-f); display: flex; flex-direction: column; min-height: 0; }
+  .side-top { padding: 14px 18px 12px; border-bottom: 1px solid var(--parch-f); }
+  .city { appearance: none; background: transparent; border: 0; font-family: var(--serif); font-size: 23px; color: var(--cream); cursor: pointer; max-width: 100%; padding-right: 18px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6' fill='%238a7255'/%3E%3C/svg%3E") right center no-repeat; }
+  .city option { background: var(--void2); font: 14px var(--sans); }
+  .meta { font-size: 11px; color: var(--parch-d); margin-top: 3px; }
+  .tabs { display: flex; gap: 6px; padding: 10px 18px; border-bottom: 1px solid var(--parch-f); }
+  .tab { padding: 5px 10px; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; border: 1px solid var(--parch-f); border-radius: 2px; color: var(--parch-d); }
+  .tab.on { background: var(--maroon); border-color: var(--maroon); color: var(--cream); }
+  .filters { padding: 10px 18px; border-bottom: 1px solid var(--parch-f); display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .chip { padding: 3px 8px; font-size: 11px; border: 1px solid var(--parch-f); border-radius: 2px; color: var(--parch-d); display: inline-flex; align-items: center; gap: 5px; }
+  .chip i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .chip.on { background: var(--parch-f); border-color: var(--parch-d); color: var(--cream); }
+  .with { margin-left: auto; background: var(--void); border: 1px solid var(--parch-f); font-size: 11px; padding: 3px 4px; color: var(--parch); }
+  .search { width: 100%; margin-top: 10px; background: var(--void); border: 1px solid var(--parch-f); padding: 7px 10px; outline: none; color: var(--cream); }
+  .search:focus { border-color: var(--parch-d); }
+  .list { overflow-y: auto; flex: 1; min-height: 0; }
+  .list::-webkit-scrollbar { width: 4px; } .list::-webkit-scrollbar-thumb { background: var(--parch-f); }
+  .sec { padding: 12px 18px 5px; font-size: 10px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--parch-d); opacity: .8; }
+  .row { padding: 10px 18px; border-bottom: 1px solid var(--parch-f); display: flex; gap: 10px; cursor: pointer; border-left: 2px solid transparent; }
+  .row:hover { background: var(--void3); }
+  .row.on { background: var(--void4); border-left-color: var(--maroon-l); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; margin-top: 5px; }
+  .row .n { color: var(--cream); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .s { font-size: 11px; color: var(--parch-d); display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
+  .row .info { min-width: 0; flex: 1; }
+  .row .km { font-size: 11px; color: var(--parch-d); white-space: nowrap; }
+  .row.been .n::after { content: " ✓"; color: #6cc08a; }
+  .src { font-size: 9.5px; padding: 1px 5px; border-radius: 2px; letter-spacing: .04em; border: 1px solid; white-space: nowrap; }
+  .empty { padding: 26px 20px; color: var(--parch-d); line-height: 1.6; }
+  .empty b { color: var(--cream); font-family: var(--serif); font-size: 17px; font-weight: 400; display: block; margin-bottom: 6px; }
+
+  /* source colours (trust tiers from the taste profile) */
+  .s-chef { color: #b98be0; border-color: #4a2a60; background: #1e1426; }
+  .s-michelin { color: #6cc08a; border-color: #2a5a30; background: #121e14; }
+  .s-reddit { color: #e08850; border-color: #5a3010; background: #22140a; }
+  .s-eater, .s-infatuation, .s-press { color: #d8b45a; border-color: #5a4a1a; background: #201a0a; }
+  .s-beli { color: #7fb4e0; border-color: #24435e; background: #0e1820; }
+  .s-friend { color: #a598e8; border-color: #3a3270; background: #16122a; }
+  .s-google, .s-me, .s-other { color: var(--parch); border-color: var(--parch-f); background: var(--void3); }
+
+  /* ── map ── */
+  #map { position: relative; background: var(--void2); min-height: 0; }
+  .maplibregl-ctrl-group { background: var(--void2) !important; border: 1px solid var(--parch-f); border-radius: 2px !important; box-shadow: none !important; }
+  .maplibregl-ctrl-group button + button { border-top: 1px solid var(--parch-f) !important; }
+  .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(.75) sepia(.4); }
+  .maplibregl-ctrl-attrib { background: #0a0806cc !important; color: var(--parch-d); font-size: 10px; }
+  .maplibregl-ctrl-attrib a { color: var(--parch-d); }
+  .maplibregl-user-location-dot, .maplibregl-user-location-dot::before { background-color: var(--cream) !important; }
+  .maplibregl-user-location-dot::after { border-color: var(--void) !important; }
+  .maptools { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 5; }
+  .maptools .btn { background: var(--void2); }
+
+  /* ── detail panel ── */
+  .detail { background: var(--void2); border-left: 1px solid var(--parch-f); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .nodetail .detail { visibility: hidden; }
+  .d-hero { height: 118px; position: relative; border-bottom: 1px solid var(--parch-f); overflow: hidden; flex: none;
+    background: repeating-linear-gradient(45deg, transparent 0 8px, #3a2e2044 8px 9px), var(--void3); }
+  .d-hero .mark { position: absolute; right: -14px; top: -10px; width: 150px; height: 130px; opacity: .12; background: var(--parch);
+    -webkit-mask: url(icons/logo.png) center / contain no-repeat; mask: url(icons/logo.png) center / contain no-repeat; }
+  .d-hero .badge { position: absolute; left: 18px; bottom: 12px; display: flex; gap: 6px; }
+  .tagbox { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; padding: 3px 8px; background: var(--void); border: 1px solid var(--parch-f); border-radius: 2px; }
+  .tagbox.been { color: #6cc08a; border-color: var(--moss); }
+  .x { position: absolute; right: 10px; top: 8px; font-size: 20px; color: var(--parch-d); padding: 4px 8px; z-index: 2; }
+  .d-body { padding: 16px 20px; overflow-y: auto; flex: 1; }
+  .d-name { font-family: var(--serif); font-size: 25px; color: var(--cream); line-height: 1.15; }
+  .d-where { font-size: 12px; color: var(--parch-d); margin: 5px 0 14px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+  .tg { font-size: 11px; padding: 2px 8px; border: 1px dashed var(--parch-f); border-radius: 2px; color: var(--parch-d); }
+  .tg.on { border-style: solid; background: var(--maroon-d); border-color: var(--maroon); color: #e89a80; }
+  .tags.edit .tg { cursor: pointer; }
+  .tags:not(.edit) .tg:not(.on) { display: none; }
+  .linkish { font-size: 11px; color: var(--parch-d); text-decoration: underline; text-underline-offset: 2px; }
+  .note { width: 100%; min-height: 70px; resize: vertical; font: italic 14px/1.6 var(--serif); color: var(--parch); background: var(--void3);
+    border: 0; border-left: 2px solid var(--maroon-d); padding: 10px 12px; outline: none; margin: 12px 0 14px; }
+  .note:focus { border-left-color: var(--maroon-l); }
+  .h { font-size: 10px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--parch-d); margin: 16px 0 8px; }
+  .srcrow { padding: 9px 0; border-top: 1px solid var(--parch-f); font-size: 12px; }
+  .srcrow .why { font-family: var(--serif); font-style: italic; color: var(--parch); margin-top: 4px; font-size: 13.5px; line-height: 1.5; }
+  .srcrow .who { color: var(--parch-d); }
+  .edits { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .edits select { background: var(--void); border: 1px solid var(--parch-f); padding: 6px; color: var(--parch); }
+  .near { display: flex; gap: 6px; }
+  .near button { flex: 1; min-width: 0; text-align: left; background: var(--void3); border: 1px solid var(--parch-f); padding: 7px 8px; }
+  .near button:hover { background: var(--void4); }
+  .near .n { font-size: 11.5px; color: var(--cream); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .near .t { font-size: 10px; color: var(--parch-d); }
+  .d-actions { padding: 14px 20px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--parch-f); display: grid; gap: 6px; flex: none; }
+  .d-actions .two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .d-actions .btn { text-align: center; padding: 10px; }
+
+  /* ── dialogs ── */
+  dialog { margin: auto; background: var(--void2); color: var(--parch); border: 1px solid var(--parch-d); width: min(680px, calc(100vw - 24px)); max-height: calc(100dvh - 40px);
+    padding: 0; box-shadow: 0 30px 80px #000; }
+  dialog::backdrop { background: #0a0806d0; }
+  .dl-h { padding: 16px 20px; border-bottom: 1px solid var(--parch-f); display: flex; align-items: baseline; gap: 10px; }
+  .dl-h h2 { font: 400 22px var(--serif); color: var(--cream); }
+  .dl-h .x { position: static; margin-left: auto; }
+  .dl-b { padding: 16px 20px; overflow-y: auto; max-height: calc(100dvh - 170px); }
+  .dl-f { padding: 12px 20px; border-top: 1px solid var(--parch-f); display: flex; gap: 8px; align-items: center; }
+  .dl-f .msg { flex: 1; font-size: 12px; color: var(--parch-d); }
+  textarea.paste, .field { width: 100%; background: var(--void); border: 1px solid var(--parch-f); padding: 10px 12px; color: var(--cream); outline: none; }
+  textarea.paste { min-height: 150px; resize: vertical; font-size: 13px; }
+  textarea.paste:focus, .field:focus { border-color: var(--parch-d); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .grid2 label { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--parch-d); display: grid; gap: 4px; }
+  .grid2 .field { padding: 7px 9px; font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .hint { font-size: 12px; color: var(--parch-d); margin-top: 10px; line-height: 1.55; }
+  .hint b { color: var(--parch); font-weight: 500; }
+  .found { border-top: 1px solid var(--parch-f); }
+  .fr { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--parch-f); align-items: start; }
+  .fr input[type=checkbox] { accent-color: var(--maroon-l); width: 16px; height: 16px; margin-top: 3px; }
+  .fr .n { color: var(--cream); font-size: 14px; }
+  .fr .s { font-size: 11.5px; color: var(--parch-d); }
+  .fr .why { font: italic 13px var(--serif); color: var(--parch); margin-top: 2px; }
+  .fr .st { font-size: 11px; text-align: right; white-space: nowrap; }
+  .ok { color: #6cc08a; } .warn { color: var(--amber); } .bad { color: #e07060; }
+  .results button { display: block; width: 100%; text-align: left; padding: 9px 2px; border-bottom: 1px solid var(--parch-f); }
+  .results button:hover { color: var(--cream); background: var(--void3); }
+  .results small { color: var(--parch-d); display: block; }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--parch-f); border-top-color: var(--parch); border-radius: 50%; animation: r 1s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes r { to { transform: rotate(360deg); } }
+  .toast { position: fixed; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom)); transform: translate(-50%, 30px); opacity: 0; background: var(--cream); color: var(--void);
+    padding: 9px 16px; font-weight: 500; z-index: 999; transition: .25s; pointer-events: none; border-radius: 2px; max-width: 90vw; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* ── phone: map on top, list below; place opens as a full sheet ── */
+  @media (max-width: 860px) {
+    header { padding-left: 12px; padding-right: 12px; gap: 8px; }
+    .word small { display: none; }
+    .btn { padding: 8px 10px; }
+    .shell, .shell.nodetail { display: flex; flex-direction: column; }
+    #map { flex: none; height: 46%; order: 1; }
+    .side { order: 2; flex: 1; border-right: 0; border-top: 1px solid var(--parch-f); }
+    .side-top { padding: 10px 14px 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .side-top .search { margin-top: 0; flex: 1 1 100%; }
+    .city { font-size: 20px; }
+    .tabs, .filters { padding: 8px 14px; }
+    .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .filters::-webkit-scrollbar { display: none; }
+    .chip { flex: none; }
+    .row { padding: 10px 14px; }
+    .maptools { bottom: 10px; }
+    .maptools .btn { padding: 6px 9px; font-size: 10px; }
+    .detail { position: fixed; inset: auto 0 0 0; height: 88dvh; z-index: 30; border-left: 0; border-top: 1px solid var(--parch-d);
+      transform: translateY(105%); transition: transform .28s ease; box-shadow: 0 -20px 50px #000c; }
+    .nodetail .detail { visibility: visible; }
+    .shell:not(.nodetail) .detail { transform: none; }
+    .grid2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><div class="logo" aria-hidden="true"></div><div class="word">field guide<small>misc. endeavors co.</small></div></div>
+  <div class="sp"></div>
+  <button class="btn" id="addBtn" title="add one place by name">+ add</button>
+  <button class="btn red" id="importBtn" title="paste a link, thread or caption">import</button>
+  <div class="menu" id="menu">
+    <button class="btn" id="menuBtn" aria-label="more">···</button>
+    <div class="menu-list">
+      <button data-act="takeout">import google maps saves<small>from a Google Takeout file (.csv or .json)</small></button>
+      <button data-act="kml">send this view to google maps<small>download a .kml for Google My Maps</small></button>
+      <button data-act="backup">back up my field guide<small>download everything as a file</small></button>
+      <label>restore from a backup<small>load a field-guide backup file</small><input type="file" id="restoreFile" accept=".json,application/json" hidden></label>
+      <button data-act="settings">settings<small>Claude key for imports, home city</small></button>
+    </div>
+  </div>
+</header>
+
+<div class="shell nodetail" id="shell">
+  <aside class="side">
+    <div class="side-top">
+      <select class="city" id="city" aria-label="city"></select>
+      <div class="meta" id="meta"></div>
+      <input class="search" id="q" placeholder="search your saves…" autocomplete="off">
+    </div>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-mode="city">by city</button>
+      <button class="tab" data-mode="near">near me</button>
+      <button class="tab" data-mode="todo">never been</button>
+    </div>
+    <div class="filters" id="filters"></div>
+    <div class="list" id="list"></div>
+  </aside>
+
+  <main id="map">
+    <div class="maptools">
+      <button class="btn" id="fitBtn">show all</button>
+    </div>
+  </main>
+
+  <aside class="detail" id="detail"></aside>
+</div>
+
+<!-- import: paste a link / thread / caption → Claude finds the places → review → save -->
+<dialog id="importDlg">
+  <div class="dl-h"><h2>import places</h2><span class="lab">from anywhere you read about them</span><button class="x" data-close>×</button></div>
+  <div class="dl-b" id="importBody">
+    <textarea class="paste" id="paste" placeholder="Paste a link (Eater map, Infatuation guide, blog post) — or paste the text itself: a Reddit thread, an Instagram caption, a Beli list, a friend's text message…"></textarea>
+    <div class="grid2">
+      <label>city<input class="field" id="impCity" placeholder="e.g. Chicago"></label>
+      <label>source<select class="field" id="impSrc"></select></label>
+      <label>who said it<input class="field" id="impWho" placeholder="@chef, u/name, friend…"></label>
+    </div>
+    <p class="hint"><b>Links</b> work for most food sites. Reddit and Instagram block outside readers, so for those <b>copy the post text or caption and paste it here</b>. You'll check every place before anything is saved.</p>
+  </div>
+  <div class="dl-f"><div class="msg" id="importMsg"></div><button class="btn" data-close>cancel</button><button class="btn red" id="findBtn">find places →</button></div>
+</dialog>
+
+<!-- add one place by name -->
+<dialog id="addDlg">
+  <div class="dl-h"><h2>add a place</h2><button class="x" data-close>×</button></div>
+  <div class="dl-b">
+    <input class="field" id="addQ" placeholder="name + city, e.g. Kasama Chicago" autocomplete="off">
+    <div class="results" id="addResults"></div>
+  </div>
+</dialog>
+
+<!-- google takeout -->
+<dialog id="takeoutDlg">
+  <div class="dl-h"><h2>google maps saves</h2><button class="x" data-close>×</button></div>
+  <div class="dl-b">
+    <p class="hint" style="margin-top:0">1. Go to <a href="https://takeout.google.com" target="_blank" rel="noopener">takeout.google.com</a>, click "deselect all", tick <b>Saved</b> (your lists) and <b>Maps (your places)</b> (starred places), and export.<br>
+    2. Unzip it. Each list is a <b>.csv</b> in <i>Takeout/Saved</i>; starred places are <b>Saved Places.json</b>.<br>
+    3. Pick one or more files below. Lists usually have no map coordinates, so each place is looked up by name. Tell it the city to keep lookups accurate.</p>
+    <div class="grid2" style="grid-template-columns:2fr 1fr">
+      <label>files<input class="field" type="file" id="takeoutFiles" accept=".csv,.json" multiple></label>
+      <label>mostly in which city?<input class="field" id="takeoutCity" placeholder="e.g. Chicago"></label>
+    </div>
+    <div id="takeoutLog" class="hint"></div>
+  </div>
+  <div class="dl-f"><div class="msg" id="takeoutMsg"></div><button class="btn" data-close>close</button><button class="btn red" id="takeoutGo">import</button></div>
+</dialog>
+
+<!-- settings -->
+<dialog id="settingsDlg">
+  <div class="dl-h"><h2>settings</h2><button class="x" data-close>×</button></div>
+  <div class="dl-b">
+    <div class="h" style="margin-top:0">claude api key — powers "import"</div>
+    <input class="field" id="keyInput" type="password" placeholder="sk-ant-…" autocomplete="off">
+    <p class="hint">Create one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> (Settings → API keys) and add a few dollars of credit. An import costs a few cents.
+      The key is saved <b>only in this browser on this device</b>. It's never in the code or sent anywhere except to Anthropic. Use a key you only use for this app, and set a monthly limit in the console.</p>
+    <div class="h">home city</div>
+    <input class="field" id="homeCity" placeholder="e.g. Chicago">
+    <p class="hint">Used when an import doesn't say which city it's about.</p>
+  </div>
+  <div class="dl-f"><div class="msg"></div><button class="btn" id="clearKey">forget key</button><button class="btn red" id="saveSettings">save</button></div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
