@@ -113,7 +113,7 @@
   .maplibregl-user-location-dot, .maplibregl-user-location-dot::before { background-color: var(--cream) !important; }
   .maplibregl-user-location-dot::after { border-color: var(--void) !important; }
   .maptools { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 5; }
-  .maptools .btn { background: var(--void2); }
+  .maptools .btn { background: var(--void2); white-space: nowrap; }
 
   /* ── detail panel ── */
   .detail { background: var(--void2); border-left: 1px solid var(--parch-f); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
@@ -125,6 +125,20 @@
   .d-hero .badge { position: absolute; left: 18px; bottom: 12px; display: flex; gap: 6px; }
   .tagbox { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; padding: 3px 8px; background: var(--void); border: 1px solid var(--parch-f); border-radius: 2px; }
   .tagbox.been { color: #6cc08a; border-color: var(--moss); }
+  .d-hero.has-photos { height: 220px; }
+  .d-hero.has-photos .mark { display: none; }
+  .gphotos { position: absolute; inset: 0; display: flex; gap: 2px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .gphotos::-webkit-scrollbar { display: none; }
+  .gphotos figure { position: relative; height: 100%; flex: none; scroll-snap-align: start; margin: 0; }
+  .gphotos img { height: 100%; width: auto; max-width: 340px; object-fit: cover; display: block; background: var(--void3); }
+  .gphotos figcaption { position: absolute; right: 6px; top: 6px; font-size: 10px; background: #000b; color: #eee; padding: 2px 6px; border-radius: 2px; max-width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gphotos figcaption a { text-decoration: none; }
+  .has-photos .badge { z-index: 2; }
+  .has-photos .x { background: #000b; color: #fff; z-index: 3; border-radius: 2px; }
+  .ginfo { font-size: 12.5px; margin: -6px 0 12px; color: var(--parch); display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+  .ginfo .star { color: var(--amber); font-weight: 700; }
+  .ginfo .hours { flex-basis: 100%; font-size: 12px; color: var(--parch-d); line-height: 1.6; margin-top: 4px; }
+  .btn.beli { text-align: center; text-decoration: none; border-color: #24435e; color: #7fb4e0; }
   .x { position: absolute; right: 10px; top: 8px; font-size: 20px; color: var(--parch-d); padding: 4px 8px; z-index: 2; }
   .d-body { padding: 16px 20px; overflow-y: auto; flex: 1; }
   .d-name { font-family: var(--serif); font-size: 25px; color: var(--cream); line-height: 1.15; }
@@ -252,6 +266,7 @@
   <main id="map">
     <div class="maptools">
       <button class="btn" id="fitBtn">show all</button>
+      <button class="btn" id="baseBtn">street map</button>
     </div>
   </main>
 
@@ -306,6 +321,9 @@
     <input class="field" id="keyInput" type="password" placeholder="sk-ant-…" autocomplete="off">
     <p class="hint">Create one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> (Settings → API keys) and add a few dollars of credit. An import costs a few cents.
       The key is saved <b>only in this browser on this device</b>. It's never in the code or sent anywhere except to Anthropic. Use a key you only use for this app, and set a monthly limit in the console.</p>
+    <div class="h">google maps key — photos, rating &amp; hours</div>
+    <input class="field" id="gKeyInput" type="password" placeholder="AIza…" autocomplete="off">
+    <p class="hint">Optional. Shows Google's photos, star rating, open-now and hours when you open a place. Set up once at <a href="https://console.cloud.google.com/google/maps-apis/start" target="_blank" rel="noopener">console.cloud.google.com</a>: create a project, add billing, enable <b>Places API (New)</b>, then create an API key. Restrict it to <b>Places API (New)</b> and to the website <b>csiep-cpu.github.io/*</b>. Google's free monthly allowance easily covers personal use, and you can set a budget alert. Stored only on this device.</p>
     <div class="h">home city</div>
     <input class="field" id="homeCity" placeholder="e.g. Chicago">
     <p class="hint">Used when an import doesn't say which city it's about.</p>
@@ -315,6 +333,6 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

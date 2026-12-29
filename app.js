@@ -87,7 +87,7 @@ function gmapsUrl(p) {
 /* ───────────────────────── geocoding (Photon / OpenStreetMap, free) ───────────────────────── */
 const PHOTON = "https://photon.komoot.io/api/";
 const cityCache = {};
-const timed = (url, ms = 7000) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fetch(url, { signal: c.signal }).finally(() => clearTimeout(t)); };
+const timed = (url, ms = 7000, opts = {}) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fetch(url, { ...opts, signal: c.signal }).finally(() => clearTimeout(t)); };
 let photonDownUntil = 0, nomLast = 0;
 /** Place search. Photon first (fast, typo-tolerant); if it's down, OpenStreetMap's Nominatim (max 1 request/second). */
 async function photon(q, near, limit = 5) {
@@ -378,12 +378,13 @@ function renderDetail() {
   if (!p) return;
   const near = db.places.filter(x => x.id !== p.id).map(x => [x, miles(p, x)]).filter(([, d]) => d < 1.5).sort((a, b) => a[1] - b[1]).slice(0, 3);
   $("detail").innerHTML = `
-    <div class="d-hero"><div class="mark"></div><button class="x" id="dClose" aria-label="close">×</button>
+    <div class="d-hero" id="dHero"><div class="mark"></div><div class="gphotos" id="gPhotos"></div><button class="x" id="dClose" aria-label="close">×</button>
       <div class="badge"><span class="tagbox" style="color:${CATS[p.cat]?.color}">${esc(CATS[p.cat]?.label || p.cat)}${p.sub ? " · " + esc(p.sub) : ""}${p.price ? " · " + esc(p.price) : ""}</span>
       ${p.visited ? `<span class="tagbox been">visited ${monthYr(p.visited)}</span>` : ""}</div></div>
     <div class="d-body">
       <div class="d-name">${esc(p.name)}</div>
       <div class="d-where">${esc([p.address, p.hood, p.city].filter(Boolean).join(" · "))}${ui.me ? " · " + fmtMi(miles(ui.me, p)) : ""}${p.approx ? ` <span class="warn">· pin is approximate</span>` : ""}</div>
+      <div class="ginfo" id="gInfo"></div>
       <div class="tags" id="dTags">${TAGS.map(t => `<span class="tg ${p.tags.includes(t) ? "on" : ""}" data-tag="${esc(t)}">${esc(t)}</span>`).join("")}</div>
       <button class="linkish" id="editTags">edit tags</button>
       <textarea class="note" id="dNote" placeholder="your note — what to order, when to go…">${esc(p.note || "")}</textarea>
@@ -402,6 +403,8 @@ function renderDetail() {
     </div>
     <div class="d-actions">
       <a class="btn green" href="${esc(gmapsUrl(p))}" target="_blank" rel="noopener" style="text-decoration:none">open in google maps →</a>
+      ${p.beli ? `<div class="two"><a class="btn beli" href="${esc(p.beli)}" target="_blank" rel="noopener">open in beli ↗</a><button class="btn" id="dBeli">change beli link</button></div>`
+        : `<button class="btn" id="dBeli">+ add beli link</button>`}
       <div class="two"><button class="btn" id="dVisited">${p.visited ? "not visited" : "mark visited"}</button><button class="btn" id="dSearch">search the web</button></div>
     </div>`;
   const D = $("detail");
@@ -419,11 +422,95 @@ function renderDetail() {
   $("dSearch").onclick = () => open("https://www.google.com/search?q=" + encodeURIComponent([p.name, p.city].filter(Boolean).join(" ")), "_blank", "noopener");
   $("dDelete").onclick = () => { if (confirm(`Remove ${p.name}? This can't be undone (unless you have a backup).`)) { db.places = db.places.filter(x => x.id !== p.id); save(); select(null); render(); } };
   D.querySelectorAll("[data-go]").forEach(b => b.onclick = () => select(b.dataset.go));
+  $("dBeli").onclick = () => {
+    const v = prompt("Paste the Beli link for " + p.name + " (in Beli: open the restaurant → share → copy link).", p.beli || "");
+    if (v === null) return;
+    const u = v.trim();
+    if (u && !/^https:\/\/[^\s]*beli[^\s]*$/i.test(u)) { toast("that doesn't look like a Beli link"); return; }
+    p.beli = u; save(); renderDetail(); toast(u ? "beli link saved" : "beli link removed");
+  };
+  loadGoogle(p);
+}
+
+/* ───────────────────────── google photos, rating & hours (Places API, user's own key) ───────────────────────── */
+const gKey = () => { try { return localStorage.getItem("fieldguide.gkey") || ""; } catch (e) { return ""; } };
+const gCache = {};
+async function gFetch(url, opts, mask) {
+  const r = await timed(url, 9000, { ...opts, headers: { "Content-Type": "application/json", "X-Goog-Api-Key": gKey(), "X-Goog-FieldMask": mask, ...(opts.headers || {}) } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const m = d?.error?.message || ("HTTP " + r.status);
+    throw new Error(r.status === 403 || r.status === 400 && /key/i.test(m) ? "Google key not accepted — check Places API (New) is enabled and the key allows this site" : m);
+  }
+  return d;
+}
+async function googleDetails(p) {
+  if (gCache[p.id]) return gCache[p.id];
+  if (!p.gid) { // find Google's id for this place once (the cheapest lookup), then remember it
+    const d = await gFetch("https://places.googleapis.com/v1/places:searchText", { method: "POST", body: JSON.stringify({
+      textQuery: [p.name, p.address, p.city].filter(Boolean).join(", "), pageSize: 1, languageCode: "en",
+      locationBias: { circle: { center: { latitude: p.lat, longitude: p.lng }, radius: 500 } } }) }, "places.id");
+    if (!d.places?.length) return null;
+    p.gid = d.places[0].id; save();
+  }
+  const d = await gFetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(p.gid)}?languageCode=en`, {},
+    "photos,rating,userRatingCount,currentOpeningHours.openNow,regularOpeningHours.weekdayDescriptions,websiteUri,googleMapsUri");
+  return (gCache[p.id] = d);
+}
+async function loadGoogle(p) {
+  const box = $("gInfo"); if (!box) return;
+  if (!gKey()) { box.innerHTML = `<button class="linkish" id="gSetup">show google photos, rating &amp; hours →</button>`; $("gSetup").onclick = openSettings; return; }
+  box.innerHTML = `<span class="spin"></span><span class="lab">google</span>`;
+  let d;
+  try { d = await googleDetails(p); }
+  catch (e) { if (ui.sel === p.id && $("gInfo")) $("gInfo").innerHTML = `<span class="warn">${esc(e.message)}</span>`; return; }
+  if (ui.sel !== p.id || !$("gInfo")) return;
+  if (!d) { $("gInfo").innerHTML = `<span class="lab">not found on google maps</span>`; return; }
+  const open = d.currentOpeningHours?.openNow;
+  const hours = d.regularOpeningHours?.weekdayDescriptions || [];
+  $("gInfo").innerHTML = [
+    d.rating ? `<span class="star">★ ${d.rating.toFixed(1)}</span> <span class="lab">(${(d.userRatingCount || 0).toLocaleString()})</span>` : "",
+    open === true ? `<span class="ok">open now</span>` : open === false ? `<span class="bad">closed now</span>` : "",
+    hours.length ? `<button class="linkish" id="gHours">hours</button>` : "",
+    d.websiteUri ? `<a class="linkish" href="${esc(d.websiteUri)}" target="_blank" rel="noopener">website ↗</a>` : "",
+  ].filter(Boolean).join(" · ") + (hours.length ? `<div class="hours" id="gHoursList" hidden>${hours.map(esc).join("<br>")}</div>` : "");
+  if ($("gHours")) $("gHours").onclick = () => $("gHoursList").hidden = !$("gHoursList").hidden;
+  if (d.googleMapsUri && !p.gmaps) { p.gmaps = d.googleMapsUri; save(); }
+  const ph = (d.photos || []).slice(0, 8);
+  if (ph.length) {
+    $("dHero").classList.add("has-photos");
+    $("gPhotos").innerHTML = ph.map(x => {
+      const a = (x.authorAttributions || [])[0] || {};
+      return `<figure><img loading="lazy" alt="" src="https://places.googleapis.com/v1/${esc(x.name)}/media?maxHeightPx=420&maxWidthPx=640&key=${encodeURIComponent(gKey())}">
+        <figcaption>${a.uri ? `<a href="${esc(a.uri)}" target="_blank" rel="noopener">${esc(a.displayName || "")}</a>` : esc(a.displayName || "")} · Google Maps</figcaption></figure>`;
+    }).join("");
+  }
 }
 
 /* ───────────────────────── map ───────────────────────── */
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
+const GLYPHS = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
+const STYLES = {
+  satellite: {
+    version: 8, glyphs: GLYPHS,
+    sources: {
+      sat: { type: "raster", tileSize: 256, maxzoom: 19, tiles: [`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`], attribution: "Imagery © Esri, Maxar, Earthstar Geographics" },
+      roads: { type: "raster", tileSize: 256, maxzoom: 19, tiles: [`${ESRI}/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}`] },
+      names: { type: "raster", tileSize: 256, maxzoom: 19, tiles: [`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`] },
+    },
+    layers: [
+      { id: "sat", type: "raster", source: "sat" },
+      { id: "roads", type: "raster", source: "roads", minzoom: 10, paint: { "raster-opacity": 0.7 } },
+      { id: "names", type: "raster", source: "names" },
+    ],
+  },
+  streets: "https://tiles.openfreemap.org/styles/liberty",
+};
+let basemap = "satellite";
+try { basemap = localStorage.getItem("fieldguide.basemap") || "satellite"; } catch (e) {}
+if (!STYLES[basemap]) basemap = "satellite";
 const map = new maplibregl.Map({
-  container: "map", style: "https://tiles.openfreemap.org/styles/dark",
+  container: "map", style: STYLES[basemap],
   center: [-98, 39], zoom: 3, attributionControl: { compact: true },
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
@@ -431,29 +518,6 @@ const geoCtl = new maplibregl.GeolocateControl({ positionOptions: { enableHighAc
 map.addControl(geoCtl, "top-right");
 geoCtl.on("geolocate", e => { ui.me = { lat: e.coords.latitude, lng: e.coords.longitude }; renderList(); if (ui.sel) renderDetail(); });
 
-function tintMap() { // re-colour the free dark basemap to the field-guide palette
-  for (const l of map.getStyle().layers) {
-    const id = l.id;
-    try {
-      if (l.type === "background") map.setPaintProperty(id, "background-color", "#16110c");
-      else if (l.type === "fill") {
-        if (/water/.test(id)) map.setPaintProperty(id, "fill-color", "#0a0806");
-        else if (/park|wood|grass|forest|green|cemetery|landcover/.test(id)) map.setPaintProperty(id, "fill-color", "#18200f");
-        else if (/building/.test(id)) map.setPaintProperty(id, "fill-color", "#1e1710");
-        else map.setPaintProperty(id, "fill-color", "#1a140e");
-      } else if (l.type === "line") {
-        if (/water|river|stream|canal/.test(id)) map.setPaintProperty(id, "line-color", "#0a0806");
-        else if (/boundary|admin/.test(id)) map.setPaintProperty(id, "line-color", "#3a2e20");
-        else if (/motorway|trunk|primary/.test(id)) map.setPaintProperty(id, "line-color", "#3a2c1e");
-        else map.setPaintProperty(id, "line-color", "#2a2016");
-      } else if (l.type === "symbol" && l.layout && l.layout["text-field"]) {
-        map.setPaintProperty(id, "text-color", /place|city|town|country|state/.test(id) ? "#b39770" : "#7a654a");
-        map.setPaintProperty(id, "text-halo-color", "#0a0806");
-        if (/poi/.test(id)) map.setLayoutProperty(id, "visibility", "none"); // our pins only
-      }
-    } catch (e) {}
-  }
-}
 function placesGeo() {
   const list = db.places.filter(passes);
   return { type: "FeatureCollection", features: list.map(p => ({
@@ -461,24 +525,32 @@ function placesGeo() {
     properties: { id: p.id, name: p.name, color: CATS[p.cat]?.color || "#888", been: p.visited ? 1 : 0, sel: p.id === ui.sel ? 1 : 0 },
   })) };
 }
-let mapReady = false;
-function refreshMap() { if (mapReady) map.getSource("places").setData(placesGeo()); }
-map.on("load", () => {
-  tintMap();
+let mapReady = false, firstLoad = true;
+function refreshMap() { if (mapReady && map.getSource("places")) map.getSource("places").setData(placesGeo()); }
+// (re)draw our pins on top of whichever base map is showing
+map.on("style.load", () => {
+  if (basemap === "streets") for (const l of map.getStyle().layers) if (/poi/.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none"); // only our pins
   map.addSource("places", { type: "geojson", data: placesGeo() });
   map.addLayer({ id: "p-halo", type: "circle", source: "places", filter: ["==", ["get", "sel"], 1],
-    paint: { "circle-radius": 15, "circle-color": "transparent", "circle-stroke-color": "#f0e8d8", "circle-stroke-width": 2 } });
+    paint: { "circle-radius": 16, "circle-color": "rgba(255,255,255,.18)", "circle-stroke-color": "#ffffff", "circle-stroke-width": 2.5 } });
   map.addLayer({ id: "p-dot", type: "circle", source: "places",
     paint: {
-      "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 4, 12, 7, 16, 10],
-      "circle-color": ["get", "color"], "circle-opacity": ["case", ["==", ["get", "been"], 1], 0.55, 1],
-      "circle-stroke-color": "#0a0806", "circle-stroke-width": 2,
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 4.5, 12, 7.5, 16, 10],
+      "circle-color": ["get", "color"], "circle-opacity": ["case", ["==", ["get", "been"], 1], 0.6, 1],
+      "circle-stroke-color": "#ffffff", "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 3, 1.2, 12, 2],
     } });
   map.addLayer({ id: "p-label", type: "symbol", source: "places", minzoom: 12.5,
-    layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 12, "text-offset": [0, 1.25], "text-anchor": "top", "text-max-width": 9, "text-optional": true },
-    paint: { "text-color": "#f0e8d8", "text-halo-color": "#0a0806", "text-halo-width": 1.6 } });
-  mapReady = true; refreshMap(); fitAll(false);
+    layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-offset": [0, 1.25], "text-anchor": "top", "text-max-width": 9, "text-optional": true },
+    paint: { "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,.85)", "text-halo-width": 1.8 } });
+  mapReady = true;
+  if (firstLoad) { firstLoad = false; fitAll(false); }
 });
+function setBasemap(b) {
+  if (b === basemap) return;
+  basemap = b; try { localStorage.setItem("fieldguide.basemap", b); } catch (e) {}
+  mapReady = false; map.setStyle(STYLES[b], { diff: false });
+  $("baseBtn").textContent = b === "satellite" ? "street map" : "satellite";
+}
 map.on("click", "p-dot", e => select(e.features[0].properties.id));
 map.on("mouseenter", "p-dot", () => map.getCanvas().style.cursor = "pointer");
 map.on("mouseleave", "p-dot", () => map.getCanvas().style.cursor = "");
@@ -805,11 +877,14 @@ function kml() {
 function openSettings() {
   $("keyInput").value = ""; $("keyInput").placeholder = apiKey() ? "key saved (••••" + apiKey().slice(-4) + ") — paste to replace" : "sk-ant-…";
   $("homeCity").value = setting("homeCity");
+  $("gKeyInput").value = ""; $("gKeyInput").placeholder = gKey() ? "key saved (••••" + gKey().slice(-4) + ") — paste to replace" : "AIza…";
   $("settingsDlg").showModal();
 }
 $("saveSettings").onclick = () => {
   const k = $("keyInput").value.trim();
   if (k) { try { localStorage.setItem("fieldguide.key", k); } catch (e) {} }
+  const g = $("gKeyInput").value.trim();
+  if (g) { try { localStorage.setItem("fieldguide.gkey", g); } catch (e) {} if (ui.sel) renderDetail(); }
   db.settings = { ...db.settings, homeCity: $("homeCity").value.trim() }; save();
   $("settingsDlg").close(); toast(k ? "key saved on this device" : "saved");
 };
@@ -849,6 +924,8 @@ $("filters").onclick = e => {
 $("filters").onchange = e => { if (e.target.id === "with") { ui.with = e.target.value; render(); } };
 $("list").onclick = e => { const r = e.target.closest(".row"); if (r) select(r.dataset.id); };
 $("fitBtn").onclick = () => fitAll();
+$("baseBtn").textContent = basemap === "satellite" ? "street map" : "satellite";
+$("baseBtn").onclick = () => setBasemap(basemap === "satellite" ? "streets" : "satellite");
 document.addEventListener("keydown", e => { if (e.key === "Escape" && ui.sel && !document.querySelector("dialog[open]")) select(null); });
 
 render();
