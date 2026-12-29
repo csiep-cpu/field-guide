@@ -87,11 +87,36 @@ function gmapsUrl(p) {
 /* ───────────────────────── geocoding (Photon / OpenStreetMap, free) ───────────────────────── */
 const PHOTON = "https://photon.komoot.io/api/";
 const cityCache = {};
+const timed = (url, ms = 7000) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fetch(url, { signal: c.signal }).finally(() => clearTimeout(t)); };
+let photonDownUntil = 0, nomLast = 0;
+/** Place search. Photon first (fast, typo-tolerant); if it's down, OpenStreetMap's Nominatim (max 1 request/second). */
 async function photon(q, near, limit = 5) {
+  if (Date.now() > photonDownUntil) {
+    try { return await photonOnly(q, near, limit); }
+    catch (e) { photonDownUntil = Date.now() + 5 * 60 * 1000; }
+  }
+  return nominatim(q, near, limit);
+}
+async function nominatim(q, near, limit) {
+  const wait = nomLast + 1100 - Date.now(); nomLast = Math.max(Date.now(), nomLast + 1100);
+  if (wait > 0) await sleep(wait);
+  const u = new URL("https://nominatim.openstreetmap.org/search");
+  u.searchParams.set("q", q); u.searchParams.set("format", "jsonv2"); u.searchParams.set("addressdetails", "1"); u.searchParams.set("limit", limit);
+  if (near) u.searchParams.set("viewbox", [near.lng - .6, near.lat + .45, near.lng + .6, near.lat - .45].join(","));
+  const r = await timed(u, 9000);
+  if (!r.ok) throw new Error("place lookup failed (" + r.status + ")");
+  return (await r.json()).map(x => {
+    const a = x.address || {};
+    return { name: x.name || "", lat: +x.lat, lng: +x.lon, address: [a.house_number, a.road].filter(Boolean).join(" "),
+      hood: a.neighbourhood || a.suburb || a.quarter || "", city: a.city || a.town || a.village || a.county || "",
+      country: a.country || "", kind: x.type || "", key: x.category || "" };
+  });
+}
+async function photonOnly(q, near, limit) {
   const u = new URL(PHOTON);
   u.searchParams.set("q", q); u.searchParams.set("limit", limit); u.searchParams.set("lang", "en");
   if (near) { u.searchParams.set("lat", near.lat); u.searchParams.set("lon", near.lng); }
-  const r = await fetch(u);
+  const r = await timed(u);
   if (!r.ok) throw new Error("place lookup failed (" + r.status + ")");
   return (await r.json()).features.map(f => {
     const p = f.properties;
@@ -654,20 +679,23 @@ function catFromName(name, list) {
 }
 function cityFromAddress(a) {
   const parts = String(a || "").split(",").map(s => s.trim()).filter(Boolean);
-  if (parts.length < 3) return "";
-  return parts[parts.length - 2].replace(/\b[A-Z]{2}\b\s*\d{0,5}(-\d{4})?$/, "").replace(/^\d{4,6}\s+/, "").replace(/\s+\d{4,6}$/, "").trim();
+  if (parts.length < 2) return "";
+  const clean = s => (s || "").split(/\s+/).filter(w => !/\d/.test(w)).join(" ").trim();
+  // US/Canada style "…, Chicago, IL 60618": city is just before the state + zip
+  if (/^[A-Z]{2}(\s+[\dA-Z][\dA-Z -]{2,9})?$/.test(parts[parts.length - 1])) return clean(parts[parts.length - 2]);
+  // elsewhere the last part is the country; take the part before it, skipping state abbreviations like "CDMX"
+  let c = clean(parts[parts.length - 2]);
+  if ((/^[A-Z]{2,5}\.?$/.test(c) || !c) && parts.length > 3) c = clean(parts[parts.length - 3]);
+  return c;
 }
+const streetOf = a => { const p = String(a || "").split(",").map(s => s.trim()); return p.length > 2 ? p[0] : String(a || ""); };
 /** items: [{name, address, note, url, pt:{lat,lng}|null, list, saved}] — from Takeout or straight from Google Maps */
 async function importGoogleItems(items, city, center) {
   let added = 0, merged = 0, done = 0; const missing = [];
   const one = async it => {
     let hit = null;
-    if (it.pt) { // Google already gave the exact point; look it up only to learn what kind of place it is
-      const near = await photon(it.name, it.pt, 3).catch(() => []);
-      const m = near.find(r => nameMatch(it.name, r.name) && miles(r, it.pt) < 0.3);
-      hit = { ...(m || {}), lat: it.pt.lat, lng: it.pt.lng, name: it.name, address: it.address || m?.address || "", kind: m?.kind || "", key: m?.key || "" };
-      const rv = m || near.find(r => miles(r, it.pt) < 5);
-      hit.city = cityFromAddress(it.address) || rv?.city || ""; hit.hood = m?.hood || rv?.hood || "";
+    if (it.pt) { // Google already gave the exact point and address — no lookup needed
+      hit = { lat: it.pt.lat, lng: it.pt.lng, name: it.name, address: streetOf(it.address), kind: "", key: "", city: cityFromAddress(it.address), hood: "" };
     } else {
       hit = await locate({ name: it.name, address: it.address, city }, center);
     }
@@ -690,7 +718,7 @@ async function importGoogleItems(items, city, center) {
   };
   // three lookups at a time keeps it quick without hammering the free lookup service
   let next = 0;
-  await Promise.all([0, 1, 2].map(async () => { while (next < items.length) { const it = items[next++]; await one(it); await sleep(100); } }));
+  await Promise.all([0, 1, 2].map(async () => { while (next < items.length) { const it = items[next++]; await one(it); if (!it.pt) await sleep(100); } }));
   save(); render(); fitAll();
   $("takeoutMsg").textContent = `done: ${added} added, ${merged} already saved or in two lists, ${missing.length} not found`;
   $("takeoutLog").innerHTML = missing.length ? `<b>Not found</b> (add these by hand with + add): ${missing.map(esc).join(", ")}` : "";
